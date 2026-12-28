@@ -1,65 +1,72 @@
 ﻿#pragma warning disable OPENAI001
-using OpenAI.Responses;
-
+using JetBrains.Annotations;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using Shared;
-using System.ClientModel;
-using JetBrains.Annotations;
 using OpenAI;
 using OpenAI.Chat;
+using OpenAI.Responses;
+using Shared;
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
-Console.Clear();
-Secrets secrets = SecretsManager.GetSecrets();
-
-string userId = "rwj1234";
-
-OpenAIClient client = ClientHelper.GetAzureOpenAIClient();
-
-ChatClientAgent memoryExtractorAgent = client
-    .GetResponsesClient().AsIChatClient("gpt-6-luna")
-    .AsAIAgent(
-        instructions: "Look at the user's message and extract any memory that we do not already know (or non if there aren't any memories to store)"
-    );
-
-ChatClientAgent agentWithCustomMemory = client.GetResponsesClient().AsIChatClient("gpt-6-luna")
-    .AsAIAgent(new ChatClientAgentOptions
-    {
-        ChatOptions = new()
-        {
-            Instructions = "You are a nice AI"
-        },
-        AIContextProviders = [new CustomContextProvider(memoryExtractorAgent, userId)]
-    });
-
-AIAgent agentToUse = agentWithCustomMemory;
-
-AgentSession session = await agentToUse.CreateSessionAsync();
-
-while (true)
+internal class Program
 {
-    Console.Write("> ");
-    string? input = Console.ReadLine();
-    if (!string.IsNullOrWhiteSpace(input))
+    private static async Task Main(string[] args)
     {
-        ChatMessage message = new(ChatRole.User, input);
-        AgentResponse response = await agentToUse.RunAsync(message, session);
-        {
-            Console.WriteLine(response);
-        }
-    }
+        Console.Clear();
 
-    Utils.Separator();
+        string userId = "rohit1234";
+
+        OpenAIClient client = ClientHelper.GetOpenAIClient();
+
+        ResponsesClient responsesClient = client.GetResponsesClient();
+
+        AIAgent memoryExtractorAgent = responsesClient.AsAIAgent(
+            model: "gpt-6-luna",
+            instructions: "Look at the user's message and extract any memory that we do not already know (or non if there aren't any memories to store)"
+        );
+
+
+        AIAgent agentWithCustomMemory = responsesClient.AsAIAgent(
+            new ChatClientAgentOptions
+            {
+                ChatOptions = new ChatOptions
+                {
+                    Instructions = "You are a nice AI"
+                },
+                AIContextProviders = [new CustomContextProvider(memoryExtractorAgent, userId)]
+            },
+            model: "gpt-6-luna"
+        );
+
+        AIAgent agentToUse = agentWithCustomMemory;
+
+        AgentSession session = await agentToUse.CreateSessionAsync();
+
+        while (true)
+        {
+            Console.Write("> ");
+            string? input = Console.ReadLine();
+            if (!string.IsNullOrWhiteSpace(input))
+            {
+                ChatMessage message = new(ChatRole.User, input);
+                AgentResponse response = await agentToUse.RunAsync(message, session);
+                {
+                    Console.WriteLine(response);
+                }
+            }
+
+            Utils.Separator();
+        }
+    }       
 }
 
 class CustomContextProvider : AIContextProvider
 {
-    private readonly ChatClientAgent _memoryExtractorAgent;
-    private readonly List<string> _userFacts = [];
+    private readonly AIAgent _memoryExtractorAgent;
+    private readonly List<string> _userFacts = new();
     private readonly string _userMemoryFilePath;
 
-    public CustomContextProvider(ChatClientAgent memoryExtractorAgent, string userId)
+    public CustomContextProvider(AIAgent memoryExtractorAgent, string userId)
     {
         _memoryExtractorAgent = memoryExtractorAgent;
         _userMemoryFilePath = Path.Combine(Path.GetTempPath(), $"{userId}.txt");
